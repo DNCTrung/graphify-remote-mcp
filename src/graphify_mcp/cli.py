@@ -14,6 +14,33 @@ from urllib.parse import quote
 
 import httpx
 
+_RULE_START = "<!-- GRAPHIFY_REMOTE_START -->"
+_RULE_END = "<!-- GRAPHIFY_REMOTE_END -->"
+
+_AGENT_RULE_BODY = """## Graphify Remote MCP
+
+For repositories served by `graphify-remote`, use the centralized MCP server instead of running local `graphify update` or relying on a stale local `graphify-out/`:
+
+- **Query first:** Use MCP tools `query_graph`, `get_node`, `get_neighbors`, `get_community`, `god_nodes`, `shortest_path`, `affected_nodes`, `get_graph_report`, and `compare_branches`.
+- **Track branches:** Check the active git branch (`git rev-parse --abbrev-ref HEAD`) and pass `repo` and `branch` unless the MCP connection URL/headers already scope them.
+- **Sync instead of local update:** Do NOT run local `graphify update` for repos managed by `graphify-remote`. After `git push`, or if `graph_stats` shows an outdated commit SHA or a `[FALLBACK: ...]` banner appears, call MCP `sync_branch(repo=..., branch=..., wait=true)` (or run `graphify-remote sync --wait`).
+- **Unpushed WIP only:** If you must share uncommitted or unpushed local changes with another device, build locally and push via `graphify-remote upload`.
+- **Before refactor / PR:** Call `affected_nodes` for blast-radius checks and `compare_branches(base_branch="main", head_branch="<current>")` for branch diffs."""
+
+_RULE_PLATFORMS = (
+    "antigravity",
+    "claude",
+    "cursor",
+    "codex",
+    "gemini",
+    "vscode",
+    "windsurf",
+    "opencode",
+    "cline",
+)
+
+_GLOBAL_RULE_PLATFORMS = {"antigravity", "claude", "codex", "gemini"}
+
 
 def _default_url() -> str:
     return (
@@ -299,6 +326,112 @@ def _cmd_client_config(args: argparse.Namespace) -> None:
     print(json.dumps(config, indent=2))
 
 
+def _rule_target(platform: str, scope: str, project_dir: Path) -> tuple[Path, str, bool]:
+    """Return ``(target_path, frontmatter, is_standalone)`` for a platform rule file."""
+    home = Path.home()
+    if scope == "global":
+        if platform in ("antigravity", "gemini"):
+            return home / ".gemini" / "GEMINI.md", "", False
+        if platform == "claude":
+            return home / ".claude" / "CLAUDE.md", "", False
+        if platform == "codex":
+            return home / ".codex" / "AGENTS.md", "", False
+        raise ValueError(
+            f"Platform '{platform}' only supports --scope project; use --scope project instead."
+        )
+
+    if platform == "antigravity":
+        return (
+            project_dir / ".agents" / "rules" / "graphify-remote.md",
+            "---\ntrigger: always_on\n---\n\n",
+            True,
+        )
+    if platform == "cursor":
+        return (
+            project_dir / ".cursor" / "rules" / "graphify-remote.mdc",
+            "---\ndescription: Use graphify-remote MCP instead of local graphify update\nalwaysApply: true\n---\n\n",
+            True,
+        )
+    if platform == "claude":
+        return project_dir / "CLAUDE.md", "", False
+    if platform == "gemini":
+        return project_dir / "GEMINI.md", "", False
+    if platform in ("codex", "opencode"):
+        return project_dir / "AGENTS.md", "", False
+    if platform == "vscode":
+        return project_dir / ".github" / "copilot-instructions.md", "", False
+    if platform == "windsurf":
+        return project_dir / ".windsurfrules", "", False
+    if platform == "cline":
+        return project_dir / ".clinerules" / "graphify-remote.md", "", True
+    raise ValueError(f"Unsupported platform: {platform!r}")
+
+
+def _merge_marked_block(existing: str, block: str) -> str:
+    pattern = re.compile(
+        rf"{re.escape(_RULE_START)}.*?{re.escape(_RULE_END)}",
+        flags=re.DOTALL,
+    )
+    if pattern.search(existing):
+        updated = pattern.sub(lambda _m: block, existing, count=1)
+        return updated if updated.endswith("\n") else updated + "\n"
+    stripped = existing.rstrip("\r\n")
+    if not stripped:
+        return block + "\n"
+    return f"{stripped}\n\n{block}\n"
+
+
+def _remove_marked_block(existing: str) -> str:
+    pattern = re.compile(
+        rf"\r?\n?{re.escape(_RULE_START)}.*?{re.escape(_RULE_END)}\r?\n?",
+        flags=re.DOTALL,
+    )
+    cleaned = pattern.sub("\n\n", existing)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+    return f"{cleaned}\n" if cleaned else ""
+
+
+def _cmd_install_rules(args: argparse.Namespace) -> None:
+    scope = args.scope or ("global" if args.platform in _GLOBAL_RULE_PLATFORMS else "project")
+    try:
+        target, frontmatter, is_standalone = _rule_target(
+            args.platform, scope, Path(args.dir).resolve()
+        )
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        raise SystemExit(2) from exc
+
+    if args.uninstall:
+        if not target.exists():
+            print(f"Nothing to remove (not found): {target}")
+            return
+        if is_standalone:
+            target.unlink()
+            print(f"Removed rule file: {target}")
+            return
+        original = target.read_text(encoding="utf-8")
+        if _RULE_START not in original:
+            print(f"No graphify-remote rule block found in: {target}")
+            return
+        updated = _remove_marked_block(original)
+        if updated:
+            target.write_text(updated, encoding="utf-8")
+            print(f"Removed graphify-remote rule block from: {target}")
+        else:
+            target.unlink()
+            print(f"Removed empty rule file: {target}")
+        return
+
+    block = f"{_RULE_START}\n{_AGENT_RULE_BODY}\n{_RULE_END}"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if is_standalone:
+        target.write_text(f"{frontmatter}{block}\n", encoding="utf-8")
+    else:
+        existing = target.read_text(encoding="utf-8") if target.exists() else ""
+        target.write_text(_merge_marked_block(existing, block), encoding="utf-8")
+    print(f"Installed graphify-remote rules for {args.platform} ({scope}): {target}")
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="graphify-remote",
@@ -398,6 +531,34 @@ def _build_parser() -> argparse.ArgumentParser:
     p_cfg.add_argument("--repo", default=None, help="Optional default repository scope.")
     p_cfg.add_argument("--branch", default=None, help="Optional default branch scope.")
     p_cfg.set_defaults(func=_cmd_client_config)
+
+    p_rules = sub.add_parser(
+        "install-rules",
+        help="Install agent rules so AI tools use graphify-remote sync_branch instead of local graphify update.",
+    )
+    p_rules.add_argument(
+        "--platform",
+        required=True,
+        choices=_RULE_PLATFORMS,
+        help="Target AI tool/IDE rule format.",
+    )
+    p_rules.add_argument(
+        "--scope",
+        choices=("global", "project"),
+        default=None,
+        help="Install globally (user home) or into the current project (default depends on platform).",
+    )
+    p_rules.add_argument(
+        "--dir",
+        default=".",
+        help="Project root directory when --scope project (default: .).",
+    )
+    p_rules.add_argument(
+        "--uninstall",
+        action="store_true",
+        help="Remove the graphify-remote rule block/file.",
+    )
+    p_rules.set_defaults(func=_cmd_install_rules)
 
     return parser
 

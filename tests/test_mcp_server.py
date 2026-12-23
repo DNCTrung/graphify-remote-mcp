@@ -195,7 +195,10 @@ async def test_mcp_all_13_tools_and_resources(live_mcp_server: dict[str, str]) -
     mcp = _MCPClient(base_url, admin_key)
 
     async with httpx.AsyncClient(timeout=20.0) as client:
-        await mcp.initialize(client)
+        init_resp = await mcp.initialize(client)
+        instructions = init_resp.get("result", {}).get("instructions", "")
+        assert "sync_branch" in instructions
+        assert "graphify update" in instructions
 
         tools_resp = await mcp.rpc(client, "tools/list")
         tool_names = {t["name"] for t in tools_resp["result"]["tools"]}

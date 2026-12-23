@@ -418,6 +418,27 @@ graphify-remote client-config --client cline
 graphify-remote client-config --client cursor --repo my-app --branch feat/auth
 ```
 
+### Install Agent Rules (Stop Using Local `graphify update`)
+
+In addition to the server's built-in MCP `instructions` sent on `initialize`, install a concise rule block so AI tools always use `graphify-remote` (`sync_branch`, `query_graph`, `compare_branches`) instead of the local `graphify update` skill:
+
+```bash
+# Global rule (preserves existing rules such as CodeGraph)
+graphify-remote install-rules --platform antigravity --scope global
+graphify-remote install-rules --platform claude --scope global
+graphify-remote install-rules --platform codex --scope global
+graphify-remote install-rules --platform gemini --scope global
+
+# Project-scoped rule (Cursor, VS Code, Windsurf, OpenCode, Cline, etc.)
+graphify-remote install-rules --platform cursor --scope project --dir .
+graphify-remote install-rules --platform vscode --scope project --dir .
+
+# Remove cleanly anytime
+graphify-remote install-rules --platform antigravity --scope global --uninstall
+```
+
+If you previously installed local git hooks from `graphify`, run `graphify hook uninstall` inside those repositories.
+
 ### Upload Unpushed Local Work-in-Progress
 
 When working offline or before pushing a branch, upload your local `graphify-out/` (requires `write` or `admin` token):

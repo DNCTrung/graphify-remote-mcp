@@ -99,3 +99,64 @@ def test_default_url_env_aliases(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setenv("GRAPHIFY_SERVER_URL", "https://primary.example.com/")
     assert _default_url() == "https://primary.example.com"
+
+
+def test_install_rules_idempotent_and_preserves_existing(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+
+    # Global antigravity preserves existing CODEGRAPH block in ~/.gemini/GEMINI.md
+    gemini_md = tmp_path / ".gemini" / "GEMINI.md"
+    gemini_md.parent.mkdir(parents=True)
+    gemini_md.write_text("<!-- CODEGRAPH_START -->\nexisting\n<!-- CODEGRAPH_END -->\n", encoding="utf-8")
+
+    main(["install-rules", "--platform", "antigravity", "--scope", "global"])
+    content1 = gemini_md.read_text(encoding="utf-8")
+    assert "CODEGRAPH_START" in content1
+    assert "GRAPHIFY_REMOTE_START" in content1
+    assert "sync_branch" in content1
+
+    # Running a second time is idempotent (no duplicate block)
+    main(["install-rules", "--platform", "antigravity", "--scope", "global"])
+    content2 = gemini_md.read_text(encoding="utf-8")
+    assert content2.count("GRAPHIFY_REMOTE_START") == 1
+    assert content1 == content2
+
+    # Uninstall removes only the graphify-remote block
+    main(["install-rules", "--platform", "antigravity", "--scope", "global", "--uninstall"])
+    content3 = gemini_md.read_text(encoding="utf-8")
+    assert "CODEGRAPH_START" in content3
+    assert "GRAPHIFY_REMOTE_START" not in content3
+
+    # Standalone Cursor rule (.mdc) create & remove
+    proj_dir = tmp_path / "proj"
+    proj_dir.mkdir()
+    main(["install-rules", "--platform", "cursor", "--scope", "project", "--dir", str(proj_dir)])
+    mdc = proj_dir / ".cursor" / "rules" / "graphify-remote.mdc"
+    assert mdc.is_file()
+    mdc_text = mdc.read_text(encoding="utf-8")
+    assert "alwaysApply: true" in mdc_text
+    assert "sync_branch" in mdc_text
+
+    main(
+        [
+            "install-rules",
+            "--platform",
+            "cursor",
+            "--scope",
+            "project",
+            "--dir",
+            str(proj_dir),
+            "--uninstall",
+        ]
+    )
+    assert not mdc.exists()
+
+    # Standalone Antigravity project rule (.agents/rules/graphify-remote.md)
+    main(["install-rules", "--platform", "antigravity", "--scope", "project", "--dir", str(proj_dir)])
+    agy_rule = proj_dir / ".agents" / "rules" / "graphify-remote.md"
+    assert agy_rule.is_file()
+    assert "trigger: always_on" in agy_rule.read_text(encoding="utf-8")
+

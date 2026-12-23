@@ -418,6 +418,27 @@ graphify-remote client-config --client cline
 graphify-remote client-config --client cursor --repo my-app --branch feat/auth
 ```
 
+### Cài Agent Rules (Để Agent bỏ `graphify update` cũ và tự gọi `sync_branch`)
+
+Bên cạnh `instructions` mà server MCP tự gửi ngay khi `initialize`, bạn có thể cài thêm một rule ngắn để ghi đè thói quen chạy `graphify update` local của skill mặc định:
+
+```bash
+# Cài global (giữ nguyên toàn bộ rule cũ như CodeGraph)
+graphify-remote install-rules --platform antigravity --scope global
+graphify-remote install-rules --platform claude --scope global
+graphify-remote install-rules --platform codex --scope global
+graphify-remote install-rules --platform gemini --scope global
+
+# Cài theo dự án (Cursor, VS Code, Windsurf, OpenCode, Cline, ...)
+graphify-remote install-rules --platform cursor --scope project --dir .
+graphify-remote install-rules --platform vscode --scope project --dir .
+
+# Gỡ sạch bất cứ lúc nào
+graphify-remote install-rules --platform antigravity --scope global --uninstall
+```
+
+Nếu repo từng cài git hook local của `graphify`, chạy thêm `graphify hook uninstall` trong repo đó.
+
 ### Upload nhánh local chưa push
 
 Khi đang code local hoặc offline chưa push lên remote, đẩy `graphify-out/` lên server (cần token quyền `write` hoặc `admin`):

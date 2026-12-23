@@ -1758,11 +1758,18 @@ function renderQuickConnect() {
     const repoArg = state.qcRepo ? ` --repo ${shellQuote(state.qcRepo)}` : " --repo my-repo";
     const branchArg = state.qcBranch ? ` --branch ${shellQuote(state.qcBranch)}` : " --branch main";
 
+    const rulePlatform = client === "claude-desktop" ? "claude" : client;
+
     const commands = [
       {
         id: "install",
         title: "Install CLI (uv tool)",
         cmd: 'uv tool install "git+https://github.com/DNCTrung/graphify-remote-mcp.git"',
+      },
+      {
+        id: "rules",
+        title: "Install agent rules (replace local graphify update)",
+        cmd: `graphify-remote install-rules --platform ${rulePlatform}`,
       },
       {
         id: "upload",

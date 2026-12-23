@@ -38,6 +38,21 @@ from graphify_mcp.config import (
 )
 from graphify_mcp.store import BranchRecord, GraphCacheManager, StateStore
 
+SERVER_INSTRUCTIONS = (
+    "This server hosts centralized, multi-repo, multi-branch Graphify knowledge graphs. "
+    "Prefer calling these MCP tools (query_graph, get_node, get_neighbors, affected_nodes, "
+    "compare_branches, graph_stats, list_repos, list_branches) over running local "
+    "`graphify query` or `graphify update`. "
+    "Always pass the current git branch (`branch`) and `repo` unless the connection URL or "
+    "headers already scope them. "
+    "Never run local `graphify update` on repositories managed by this server: "
+    "after `git push`, or whenever `graph_stats` shows an outdated commit SHA or a "
+    "`[FALLBACK: ...]` banner appears, call `sync_branch(repo=..., branch=..., wait=True)` "
+    "to refresh the remote graph. "
+    "Only use the `graphify-remote upload` CLI to share unpushed local WIP changes across devices. "
+    "Before refactoring or opening a PR, run `affected_nodes` and `compare_branches`."
+)
+
 
 @dataclass(slots=True)
 class _ResolvedTarget:
@@ -215,7 +230,11 @@ def _tool_definitions(types: Any) -> list[Any]:
         ),
         types.Tool(
             name="sync_branch",
-            description="Enqueue (and optionally wait for) a git sync/build for a repo branch (requires write role).",
+            description=(
+                "Trigger a remote git sync/build for a repo branch (requires write role). "
+                "Use this instead of local `graphify update` after `git push`, when `graph_stats` "
+                "reports an outdated commit SHA, or when a `[FALLBACK: ...]` banner appears."
+            ),
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -898,7 +917,7 @@ def build_mcp_server(
 
     if hasattr(Server, "list_tools"):
         # mcp 1.x decorator-based API.
-        server = Server("graphify-remote")
+        server = Server("graphify-remote", instructions=SERVER_INSTRUCTIONS)
         server.list_tools()(list_tools)
 
         async def _call_tool_v1(name: str, arguments: dict[str, Any]):
@@ -953,6 +972,7 @@ def build_mcp_server(
         server = Server(
             "graphify-remote",
             version=__version__,
+            instructions=SERVER_INSTRUCTIONS,
             on_list_tools=_on_list_tools,
             on_call_tool=_on_call_tool,
             on_list_resources=_on_list_resources,
