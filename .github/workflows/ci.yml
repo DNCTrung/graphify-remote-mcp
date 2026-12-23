@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Lint, Tests, JS & Caddy Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python 3.12 and dev dependencies
+        run: |
+          uv python install 3.12
+          uv sync --python 3.12 --extra dev
+
+      - name: Run Ruff lint
+        run: uv run ruff check src tests
+
+      - name: Run Pytest suite
+        run: uv run pytest -v
+
+      - name: Verify Web UI JavaScript syntax
+        run: node --input-type=module --check < src/graphify_mcp/static/app.js
+
+      - name: Validate Caddyfile
+        run: |
+          docker run --rm \
+            -e GRAPHIFY_DOMAIN=graphify.example.com \
+            -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2-alpine \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile

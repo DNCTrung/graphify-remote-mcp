@@ -2,6 +2,9 @@
 
 **Language / Ngôn ngữ:** **English** | [Tiếng Việt](README.vi.md)
 
+[![CI](https://github.com/DNCTrung/graphify-remote-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/DNCTrung/graphify-remote-mcp/actions/workflows/ci.yml)
+[![Docker Multi-Arch](https://github.com/DNCTrung/graphify-remote-mcp/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/DNCTrung/graphify-remote-mcp/actions/workflows/docker-publish.yml)
+[![Platforms](https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED?logo=docker&logoColor=white)](https://github.com/DNCTrung/graphify-remote-mcp/pkgs/container/graphify-remote-mcp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![MCP Streamable HTTP](https://img.shields.io/badge/MCP-2025--03--26%20Streamable%20HTTP-6E56CF)](https://modelcontextprotocol.io/)
@@ -167,6 +170,29 @@ See **[Client Setup Guide](docs/CLIENT_SETUP.md)** for full IDE/Agent configs an
 | **MCP Resources** | `graphify://repos` | `read` | Repository catalog as JSON resource |
 | | `graphify://{repo}/{branch}/report` | `read` | Full `GRAPH_REPORT.md` resource |
 | | `graphify://{repo}/{branch}/stats` | `read` | Branch graph statistics resource |
+
+---
+
+## Prebuilt Multi-Arch Docker Images (`amd64` + `arm64`)
+
+Every push to `main` and every SemVer tag (`vX.Y.Z`) builds **native** `linux/amd64` and `linux/arm64` images (ideal for x86_64 VPS, Oracle Cloud Ampere, AWS Graviton, Hetzner CAX, Raspberry Pi 4/5, and Apple Silicon):
+
+```bash
+# Latest release
+docker pull ghcr.io/dnctrung/graphify-remote-mcp:latest
+
+# Pin a specific version tag
+docker pull ghcr.io/dnctrung/graphify-remote-mcp:0.1.0
+```
+
+To publish a new version tag across GHCR (plus optional Docker Hub / custom registries configured via Actions secrets), push a SemVer tag:
+
+```bash
+git tag -a v0.2.0 -m "Release v0.2.0"
+git push origin v0.2.0
+```
+
+See **[VPS Deployment Guide](docs/DEPLOY_VPS.md)** for optional Docker Hub & custom registry secrets.
 
 ---
 

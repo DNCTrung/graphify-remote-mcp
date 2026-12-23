@@ -2,6 +2,9 @@
 
 **Ngôn ngữ / Language:** [English](README.md) | **Tiếng Việt**
 
+[![CI](https://github.com/DNCTrung/graphify-remote-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/DNCTrung/graphify-remote-mcp/actions/workflows/ci.yml)
+[![Docker Multi-Arch](https://github.com/DNCTrung/graphify-remote-mcp/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/DNCTrung/graphify-remote-mcp/actions/workflows/docker-publish.yml)
+[![Platforms](https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED?logo=docker&logoColor=white)](https://github.com/DNCTrung/graphify-remote-mcp/pkgs/container/graphify-remote-mcp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![MCP Streamable HTTP](https://img.shields.io/badge/MCP-2025--03--26%20Streamable%20HTTP-6E56CF)](https://modelcontextprotocol.io/)
@@ -167,6 +170,29 @@ Xem chi tiết tại **[Hướng dẫn cài đặt Client](docs/CLIENT_SETUP.md)
 | **MCP Resources** | `graphify://repos` | `read` | Danh mục repository dạng JSON |
 | | `graphify://{repo}/{branch}/report` | `read` | Toàn bộ nội dung `GRAPH_REPORT.md` |
 | | `graphify://{repo}/{branch}/stats` | `read` | Thống kê graph của branch |
+
+---
+
+## Docker Image đa kiến trúc (`amd64` + `arm64`) dựng sẵn
+
+Mỗi khi push lên `main` hoặc gắn SemVer tag (`vX.Y.Z`), GitHub Actions tự động build **native** cả `linux/amd64` và `linux/arm64` (tương thích VPS x86_64, Oracle Cloud Ampere, AWS Graviton, Hetzner CAX, Raspberry Pi 4/5, Apple Silicon):
+
+```bash
+# Bản mới nhất
+docker pull ghcr.io/dnctrung/graphify-remote-mcp:latest
+
+# Cố định theo version
+docker pull ghcr.io/dnctrung/graphify-remote-mcp:0.1.0
+```
+
+Để phát hành version mới lên GHCR (và tùy chọn Docker Hub / Custom Registry nếu đã cấu hình secrets), tạo và đẩy SemVer tag:
+
+```bash
+git tag -a v0.2.0 -m "Release v0.2.0"
+git push origin v0.2.0
+```
+
+Xem **[Hướng dẫn triển khai VPS](docs/DEPLOY_VPS.md)** để biết cách cấu hình Docker Hub & Custom Registry secrets.
 
 ---
 

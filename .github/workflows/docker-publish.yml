@@ -1,0 +1,430 @@
+name: Docker Build & Publish
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Optional custom version tag to publish (e.g. 0.1.0)"
+        required: false
+        type: string
+      tag_latest:
+        description: "Also update :latest when running manually with a custom version"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: docker-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+            arch: amd64
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            arch: arm64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Resolve version and enabled registries
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          REPO_NAME: ${{ github.event.repository.name }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          DOCKERHUB_REPO: ${{ vars.DOCKERHUB_REPO }}
+          CUSTOM_REGISTRY: ${{ vars.CUSTOM_REGISTRY }}
+          CUSTOM_REGISTRY_IMAGE: ${{ vars.CUSTOM_REGISTRY_IMAGE }}
+          CUSTOM_REGISTRY_USERNAME: ${{ secrets.CUSTOM_REGISTRY_USERNAME }}
+          CUSTOM_REGISTRY_PASSWORD: ${{ secrets.CUSTOM_REGISTRY_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import os, re, tomllib
+          from pathlib import Path
+
+          out = Path(os.environ["GITHUB_OUTPUT"])
+          lines = []
+
+          event = os.environ["EVENT_NAME"]
+          ref_type = os.environ["REF_TYPE"]
+          ref_name = os.environ["REF_NAME"]
+          input_ver = os.environ.get("INPUT_VERSION", "").strip()
+
+          if input_ver:
+              app_version = input_ver.lstrip("v")
+          elif ref_type == "tag" and re.match(r"^v?\d+\.\d+\.\d+", ref_name):
+              app_version = ref_name.lstrip("v")
+          else:
+              data = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+              app_version = str(data["project"]["version"])
+
+          owner = os.environ["REPO_OWNER"].lower()
+          repo_name = os.environ.get("REPO_NAME", "graphify-remote-mcp").lower()
+          ghcr_image = f"ghcr.io/{owner}/{repo_name}"
+
+          dh_user = os.environ.get("DOCKERHUB_USERNAME", "").strip()
+          dh_tok = os.environ.get("DOCKERHUB_TOKEN", "").strip()
+          dh_repo = os.environ.get("DOCKERHUB_REPO", "").strip() or repo_name
+          dh_enabled = bool(dh_user and dh_tok)
+          dh_image = f"docker.io/{dh_user.lower()}/{dh_repo.lower()}" if dh_enabled else ""
+
+          c_reg = os.environ.get("CUSTOM_REGISTRY", "").strip().rstrip("/")
+          c_img = os.environ.get("CUSTOM_REGISTRY_IMAGE", "").strip().lstrip("/")
+          c_user = os.environ.get("CUSTOM_REGISTRY_USERNAME", "").strip()
+          c_pass = os.environ.get("CUSTOM_REGISTRY_PASSWORD", "").strip()
+          c_enabled = bool(c_reg and c_img and c_user and c_pass)
+          c_image = f"{c_reg}/{c_img}" if c_enabled else ""
+
+          should_push = event != "pull_request"
+
+          lines += [
+              f"app_version={app_version}",
+              f"ghcr_image={ghcr_image}",
+              f"dockerhub_enabled={'true' if dh_enabled else 'false'}",
+              f"dockerhub_image={dh_image}",
+              f"custom_enabled={'true' if c_enabled else 'false'}",
+              f"custom_image={c_image}",
+              f"should_push={'true' if should_push else 'false'}",
+          ]
+          with out.open("a", encoding="utf-8") as fh:
+              fh.write("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          PY
+
+      - name: Build local image for smoke test
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          load: true
+          tags: graphify-mcp:smoke-${{ matrix.arch }}
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.app_version }}
+            VCS_REF=${{ github.sha }}
+          cache-from: type=gha,scope=buildkit-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=buildkit-${{ matrix.arch }}
+
+      - name: Native container smoke test (${{ matrix.arch }})
+        run: |
+          docker run --rm graphify-mcp:smoke-${{ matrix.arch }} sh -c '
+            set -e
+            echo "ARCH=$(uname -m)"
+            echo "USER=$(id)"
+            python -c "import graphify_mcp; print(\"VERSION=\" + graphify_mcp.__version__)"
+            graphify-mcp-server --help >/dev/null
+            graphify-remote --help >/dev/null
+            echo "Smoke test OK"
+          '
+
+      - name: Prepare digest directory
+        if: steps.meta.outputs.should_push == 'true'
+        run: mkdir -p /tmp/digests
+
+      - name: Log in to GHCR
+        if: steps.meta.outputs.should_push == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Docker Hub
+        if: steps.meta.outputs.should_push == 'true' && steps.meta.outputs.dockerhub_enabled == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Log in to Custom Registry
+        if: steps.meta.outputs.should_push == 'true' && steps.meta.outputs.custom_enabled == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ vars.CUSTOM_REGISTRY }}
+          username: ${{ secrets.CUSTOM_REGISTRY_USERNAME }}
+          password: ${{ secrets.CUSTOM_REGISTRY_PASSWORD }}
+
+      - name: Push GHCR digest (${{ matrix.arch }})
+        id: push_ghcr
+        if: steps.meta.outputs.should_push == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.app_version }}
+            VCS_REF=${{ github.sha }}
+          cache-from: type=gha,scope=buildkit-${{ matrix.arch }}
+          outputs: type=image,name=${{ steps.meta.outputs.ghcr_image }},push-by-digest=true,name-canonical=true,push=true
+
+      - name: Save GHCR digest
+        if: steps.meta.outputs.should_push == 'true'
+        run: printf '%s' "${{ steps.push_ghcr.outputs.digest }}" > /tmp/digests/ghcr-${{ matrix.arch }}.txt
+
+      - name: Push Docker Hub digest (${{ matrix.arch }})
+        id: push_dockerhub
+        if: steps.meta.outputs.should_push == 'true' && steps.meta.outputs.dockerhub_enabled == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.app_version }}
+            VCS_REF=${{ github.sha }}
+          cache-from: type=gha,scope=buildkit-${{ matrix.arch }}
+          outputs: type=image,name=${{ steps.meta.outputs.dockerhub_image }},push-by-digest=true,name-canonical=true,push=true
+
+      - name: Save Docker Hub digest
+        if: steps.meta.outputs.should_push == 'true' && steps.meta.outputs.dockerhub_enabled == 'true'
+        run: printf '%s' "${{ steps.push_dockerhub.outputs.digest }}" > /tmp/digests/dockerhub-${{ matrix.arch }}.txt
+
+      - name: Push Custom Registry digest (${{ matrix.arch }})
+        id: push_custom
+        if: steps.meta.outputs.should_push == 'true' && steps.meta.outputs.custom_enabled == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.app_version }}
+            VCS_REF=${{ github.sha }}
+          cache-from: type=gha,scope=buildkit-${{ matrix.arch }}
+          outputs: type=image,name=${{ steps.meta.outputs.custom_image }},push-by-digest=true,name-canonical=true,push=true
+
+      - name: Save Custom Registry digest
+        if: steps.meta.outputs.should_push == 'true' && steps.meta.outputs.custom_enabled == 'true'
+        run: printf '%s' "${{ steps.push_custom.outputs.digest }}" > /tmp/digests/custom-${{ matrix.arch }}.txt
+
+      - name: Upload digest artifacts
+        if: steps.meta.outputs.should_push == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: digests-${{ matrix.arch }}
+          path: /tmp/digests
+          retention-days: 1
+
+  merge:
+    name: Merge Multi-Arch Manifests & Push Version Tags
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Download digest artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: digests-*
+          path: /tmp/digests
+          merge-multiple: true
+
+      - name: Compute version tags and enabled registries
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_TAG_LATEST: ${{ inputs.tag_latest }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          REPO_NAME: ${{ github.event.repository.name }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          DOCKERHUB_REPO: ${{ vars.DOCKERHUB_REPO }}
+          CUSTOM_REGISTRY: ${{ vars.CUSTOM_REGISTRY }}
+          CUSTOM_REGISTRY_IMAGE: ${{ vars.CUSTOM_REGISTRY_IMAGE }}
+          CUSTOM_REGISTRY_USERNAME: ${{ secrets.CUSTOM_REGISTRY_USERNAME }}
+          CUSTOM_REGISTRY_PASSWORD: ${{ secrets.CUSTOM_REGISTRY_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+
+          out = Path(os.environ["GITHUB_OUTPUT"])
+          event = os.environ["EVENT_NAME"]
+          ref_type = os.environ["REF_TYPE"]
+          ref_name = os.environ["REF_NAME"]
+          sha_short = os.environ["SHA"][:7]
+          input_ver = os.environ.get("INPUT_VERSION", "").strip()
+          tag_latest = os.environ.get("INPUT_TAG_LATEST", "false").lower() == "true"
+
+          semver_re = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$")
+          tags = []
+
+          def add(tag: str) -> None:
+              if tag and tag not in tags:
+                  tags.append(tag)
+
+          if event == "workflow_dispatch" and input_ver:
+              clean = input_ver.lstrip("v")
+              m = semver_re.match(clean)
+              add(clean)
+              if m and not m.group(4):
+                  major, minor = m.group(1), m.group(2)
+                  add(f"{major}.{minor}")
+                  add(major)
+              if tag_latest:
+                  add("latest")
+              add(f"sha-{sha_short}")
+          elif ref_type == "tag":
+              m = semver_re.match(ref_name)
+              if m:
+                  major, minor, patch, pre = m.groups()
+                  ver = f"{major}.{minor}.{patch}{pre or ''}"
+                  add(ver)
+                  add(ref_name)
+                  if not pre:
+                      add(f"{major}.{minor}")
+                      add(major)
+                      add("latest")
+              else:
+                  add(ref_name)
+              add(f"sha-{sha_short}")
+          else:
+              # Push to main (or manual dispatch without custom version)
+              add("main")
+              add("latest")
+              add(f"sha-{sha_short}")
+
+          owner = os.environ["REPO_OWNER"].lower()
+          repo_name = os.environ.get("REPO_NAME", "graphify-remote-mcp").lower()
+          ghcr_image = f"ghcr.io/{owner}/{repo_name}"
+
+          dh_user = os.environ.get("DOCKERHUB_USERNAME", "").strip()
+          dh_tok = os.environ.get("DOCKERHUB_TOKEN", "").strip()
+          dh_repo = os.environ.get("DOCKERHUB_REPO", "").strip() or repo_name
+          dh_enabled = bool(dh_user and dh_tok)
+          dh_image = f"docker.io/{dh_user.lower()}/{dh_repo.lower()}" if dh_enabled else ""
+
+          c_reg = os.environ.get("CUSTOM_REGISTRY", "").strip().rstrip("/")
+          c_img = os.environ.get("CUSTOM_REGISTRY_IMAGE", "").strip().lstrip("/")
+          c_user = os.environ.get("CUSTOM_REGISTRY_USERNAME", "").strip()
+          c_pass = os.environ.get("CUSTOM_REGISTRY_PASSWORD", "").strip()
+          c_enabled = bool(c_reg and c_img and c_user and c_pass)
+          c_image = f"{c_reg}/{c_img}" if c_enabled else ""
+
+          lines = [
+              f"tags={','.join(tags)}",
+              f"ghcr_image={ghcr_image}",
+              f"dockerhub_enabled={'true' if dh_enabled else 'false'}",
+              f"dockerhub_image={dh_image}",
+              f"custom_enabled={'true' if c_enabled else 'false'}",
+              f"custom_image={c_image}",
+          ]
+          with out.open("a", encoding="utf-8") as fh:
+              fh.write("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          PY
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Docker Hub
+        if: steps.plan.outputs.dockerhub_enabled == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Log in to Custom Registry
+        if: steps.plan.outputs.custom_enabled == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ vars.CUSTOM_REGISTRY }}
+          username: ${{ secrets.CUSTOM_REGISTRY_USERNAME }}
+          password: ${{ secrets.CUSTOM_REGISTRY_PASSWORD }}
+
+      - name: Create & push multi-arch manifests
+        env:
+          TAGS_CSV: ${{ steps.plan.outputs.tags }}
+          GHCR_IMAGE: ${{ steps.plan.outputs.ghcr_image }}
+          DOCKERHUB_ENABLED: ${{ steps.plan.outputs.dockerhub_enabled }}
+          DOCKERHUB_IMAGE: ${{ steps.plan.outputs.dockerhub_image }}
+          CUSTOM_ENABLED: ${{ steps.plan.outputs.custom_enabled }}
+          CUSTOM_IMAGE: ${{ steps.plan.outputs.custom_image }}
+        run: |
+          set -euo pipefail
+          IFS=',' read -r -a TAGS <<< "$TAGS_CSV"
+
+          publish_registry() {
+            local key="$1"
+            local image="$2"
+            local d_amd d_arm
+            d_amd="$(cat "/tmp/digests/${key}-amd64.txt")"
+            d_arm="$(cat "/tmp/digests/${key}-arm64.txt")"
+
+            local tag_args=()
+            for t in "${TAGS[@]}"; do
+              tag_args+=(-t "${image}:${t}")
+            done
+
+            echo "=== Publishing multi-arch manifest for ${image} ==="
+            docker buildx imagetools create "${tag_args[@]}" \
+              "${image}@${d_amd}" \
+              "${image}@${d_arm}"
+
+            docker buildx imagetools inspect "${image}:${TAGS[0]}"
+
+            {
+              echo "### \`${image}\`"
+              echo ""
+              echo "| Field | Value |"
+              echo "| :--- | :--- |"
+              echo "| **Platforms** | \`linux/amd64\`, \`linux/arm64\` |"
+              echo "| **Tags** | $(printf '\`%s\` ' "${TAGS[@]}") |"
+              echo "| **amd64 digest** | \`${d_amd}\` |"
+              echo "| **arm64 digest** | \`${d_arm}\` |"
+              echo ""
+              echo "\`\`\`bash"
+              echo "docker pull ${image}:${TAGS[0]}"
+              echo "\`\`\`"
+              echo ""
+            } >> "$GITHUB_STEP_SUMMARY"
+          }
+
+          echo "## Published Multi-Arch Docker Images" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+
+          publish_registry "ghcr" "$GHCR_IMAGE"
+          if [ "$DOCKERHUB_ENABLED" = "true" ]; then
+            publish_registry "dockerhub" "$DOCKERHUB_IMAGE"
+          fi
+          if [ "$CUSTOM_ENABLED" = "true" ]; then
+            publish_registry "custom" "$CUSTOM_IMAGE"
+          fi

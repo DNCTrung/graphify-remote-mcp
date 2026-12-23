@@ -243,7 +243,30 @@ rm -f data/state.db.bak
 
 ---
 
-## 10. Updating to a New Release
+## 10. Updating & Prebuilt Multi-Arch Images (`amd64` + `arm64`)
+
+### Option A: Pull Prebuilt Multi-Arch Image (Recommended — x86_64 & ARM64)
+
+Published images support both **`linux/amd64`** (standard x86_64 VPS) and **`linux/arm64`** (Oracle Cloud Ampere, AWS Graviton, Hetzner CAX, Raspberry Pi 4/5, Apple Silicon):
+
+In `docker-compose.yml`, replace `build: .` with:
+
+```yaml
+image: ghcr.io/dnctrung/graphify-remote-mcp:latest
+# Or pin a SemVer release:
+# image: ghcr.io/dnctrung/graphify-remote-mcp:0.1.0
+```
+
+Then update with:
+
+```bash
+cd /opt/graphify-remote-mcp
+docker compose pull
+docker compose up -d
+docker image prune -f
+```
+
+### Option B: Build Locally from Source
 
 ```bash
 cd /opt/graphify-remote-mcp
@@ -259,6 +282,30 @@ Verify everything came back cleanly:
 docker compose ps
 curl -fsS https://graphify.example.com/health
 ```
+
+---
+
+## 11. Publishing Versioned Images to Docker Registries (GitHub Actions)
+
+`.github/workflows/docker-publish.yml` builds native `linux/amd64` and `linux/arm64` images, smoke-tests each container, and merges them into a single multi-arch OCI manifest.
+
+- **Tagging rules:**
+  - `v1.2.3` → `1.2.3`, `1.2`, `1`, `v1.2.3`, `latest`, `sha-<7>`
+  - `v1.2.3-rc.1` (pre-release) → `1.2.3-rc.1`, `v1.2.3-rc.1`, `sha-<7>` (does **not** move `latest`)
+  - Push to `main` → `main`, `latest`, `sha-<7>`
+  - Manual **Run workflow** (`workflow_dispatch`) → optional custom `version` + `tag_latest` toggle
+- **Registries (auto-enabled when configured; GHCR is always enabled via `GITHUB_TOKEN`):**
+
+| Registry | Type | Name | Required | Example |
+| :--- | :--- | :--- | :--- | :--- |
+| **GHCR** | Automatic | `GITHUB_TOKEN` (`packages: write`) | Built-in | `ghcr.io/dnctrung/graphify-remote-mcp:0.1.0` |
+| **Docker Hub** | Secret | `DOCKERHUB_USERNAME` | Optional | `youruser` |
+| | Secret | `DOCKERHUB_TOKEN` | Optional | Read/Write PAT |
+| | Variable | `DOCKERHUB_REPO` | Optional | `graphify-remote-mcp` |
+| **Custom Registry** | Variable | `CUSTOM_REGISTRY` | Optional | `registry.example.com` |
+| | Variable | `CUSTOM_REGISTRY_IMAGE` | Optional | `team/graphify-remote-mcp` |
+| | Secret | `CUSTOM_REGISTRY_USERNAME` | Optional | `ci-bot` |
+| | Secret | `CUSTOM_REGISTRY_PASSWORD` | Optional | Registry token/password |
 
 ---
 

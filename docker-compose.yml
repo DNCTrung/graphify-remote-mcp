@@ -6,6 +6,11 @@
 
 services:
   graphify-mcp:
+    # Option A (recommended): pull prebuilt multi-arch image (linux/amd64 + linux/arm64)
+    # image: ghcr.io/dnctrung/graphify-remote-mcp:latest
+    # Or pin an immutable version tag (e.g., :0.1.0):
+    # image: ghcr.io/dnctrung/graphify-remote-mcp:0.1.0
+    # Option B (default): build locally from source
     build: .
     container_name: graphify-mcp
     restart: unless-stopped
