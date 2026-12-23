@@ -7,6 +7,8 @@
 const THEME_STORAGE_KEY = "graphify_theme";
 const AUTO_REFRESH_STORAGE_KEY = "graphify_auto_refresh";
 
+const GIT_BRANCH_ICON_SVG = `<svg class="octicon octicon-git-branch" viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M9.5 3.25a2.25 2.25 0 1 1 3 2.122V6A2.5 2.5 0 0 1 10 8.5H6a1 1 0 0 0-1 1v1.128a2.251 2.251 0 1 1-1.5 0V5.372a2.25 2.25 0 1 1 1.5 0v1.836A2.493 2.493 0 0 1 6 7h4a1 1 0 0 0 1-1v-.628A2.25 2.25 0 0 1 9.5 3.25Zm-6 0a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Zm8.25-.75a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5ZM4.25 12a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Z"></path></svg>`;
+
 const CLIENT_META = {
   antigravity: {
     label: "Antigravity",
@@ -54,6 +56,7 @@ const state = {
   principal: null,
   status: null,
   tokens: [],
+  tokensLoaded: false,
   activeTab: "overview",
   autoRefresh: true,
   refreshTimer: null,
@@ -550,11 +553,38 @@ function showView(view) {
   $("#app-shell").classList.toggle("hidden", view !== "app");
 }
 
+function updateNavCounters() {
+  const reposBadge = $("#nav-repos-count");
+  if (reposBadge) {
+    const repos = state.status?.repos;
+    if (Array.isArray(repos)) {
+      reposBadge.textContent = String(repos.length);
+      reposBadge.classList.remove("hidden");
+    } else {
+      reposBadge.textContent = "0";
+      reposBadge.classList.add("hidden");
+    }
+  }
+
+  const tokensBadge = $("#nav-tokens-count");
+  if (tokensBadge) {
+    if (isAdmin() && state.tokensLoaded) {
+      tokensBadge.textContent = String(state.tokens.length);
+      tokensBadge.classList.remove("hidden");
+    } else {
+      tokensBadge.textContent = "0";
+      tokensBadge.classList.add("hidden");
+    }
+  }
+}
+
 function handleUnauthorized() {
   stopAutoRefresh();
   state.principal = null;
   state.status = null;
   state.tokens = [];
+  state.tokensLoaded = false;
+  updateNavCounters();
   closeModal(true);
   showView("login");
   const tokenInput = $("#login-token");
@@ -566,9 +596,11 @@ function renderPrincipal() {
   if (!pill || !state.principal) return;
   const p = state.principal;
   const name = p.name || p.owner || "Authenticated User";
+  const initial = (name.trim().charAt(0) || "U").toUpperCase();
   const owner = p.owner && p.owner !== name ? ` (${p.owner})` : "";
   const role = p.role || "read";
   pill.innerHTML = `
+    <span class="principal-avatar" aria-hidden="true">${escapeHtml(initial)}</span>
     <span class="principal-name">${escapeHtml(name)}</span>
     ${owner ? `<span class="muted">${escapeHtml(owner)}</span>` : ""}
     <span class="badge ${roleBadgeClass(role)}">${escapeHtml(role)}</span>
@@ -581,6 +613,7 @@ function renderPrincipal() {
   if (!isAdmin() && state.activeTab === "tokens") {
     switchTab("overview");
   }
+  updateNavCounters();
 }
 
 async function checkAuth() {
@@ -633,7 +666,7 @@ async function handleLoginSubmit(event) {
   }
 
   submitBtn.disabled = true;
-  submitBtn.textContent = "Signing In...";
+  submitBtn.textContent = "Signing in...";
   try {
     await apiFetch("/api/v1/auth/login", {
       method: "POST",
@@ -651,7 +684,7 @@ async function handleLoginSubmit(event) {
     errEl.classList.remove("hidden");
   } finally {
     submitBtn.disabled = false;
-    submitBtn.textContent = "Sign In";
+    submitBtn.textContent = "Sign in";
   }
 }
 
@@ -775,6 +808,7 @@ async function refreshStatus({ silent = false } = {}) {
     }
     renderOverview();
     renderRepos();
+    updateNavCounters();
     populateQuickConnectOptions();
     if (state.activeTab === "connect") {
       renderQuickConnect();
@@ -882,7 +916,7 @@ function renderOverview() {
     <div class="stat-card">
       <div class="stat-label"><span>Repos &amp; Branches</span></div>
       <div class="stat-value">${escapeHtml(totals.repoCount)} <span class="muted" style="font-size:16px;font-weight:500;">repos</span></div>
-      <div class="stat-meta">${escapeHtml(totals.readyBranches)} / ${escapeHtml(totals.totalBranches)} branches ready${totals.errorBranches > 0 ? ` · <span style="color:var(--danger)">${totals.errorBranches} error</span>` : ""}</div>
+      <div class="stat-meta">${escapeHtml(totals.readyBranches)} / ${escapeHtml(totals.totalBranches)} branches ready${totals.errorBranches > 0 ? ` · <span style="color:var(--fgColor-danger)">${totals.errorBranches} error</span>` : ""}</div>
     </div>
 
     <div class="stat-card">
@@ -976,7 +1010,7 @@ function renderOverview() {
         <div class="kv-key">Semantic Mode</div>
         <div class="kv-val">${geminiEnabled ? `<span class="badge badge-primary">Enabled</span>${geminiModel ? ` <span class="mono muted">${escapeHtml(geminiModel)}</span>` : ""}` : `<span class="badge badge-neutral">Disabled</span>`}</div>
         <div class="kv-key">Last Poll Error</div>
-        <div class="kv-val">${pollError ? `<span style="color:var(--danger);word-break:break-word;">${escapeHtml(pollError)}</span>` : `<span class="muted">None</span>`}</div>
+        <div class="kv-val">${pollError ? `<span style="color:var(--fgColor-danger);word-break:break-word;">${escapeHtml(pollError)}</span>` : `<span class="muted">None</span>`}</div>
       </div>
     `;
   }
@@ -1050,6 +1084,7 @@ function renderRepos() {
                 <tr>
                   <td>
                     <span class="branch-name-cell">
+                      ${GIT_BRANCH_ICON_SVG}
                       ${escapeHtml(b.branch)}
                       ${isDefault ? `<span class="badge badge-primary" style="font-size:10px;padding:1px 6px;">default</span>` : ""}
                     </span>
@@ -1280,7 +1315,7 @@ function openBranchErrorModal(repo, branch) {
     large: true,
     bodyHtml: `
       <p class="secondary" style="margin-bottom:10px;">Last recorded error for this branch build:</p>
-      <pre class="report-content" style="color:var(--danger);">${escapeHtml(errorText)}</pre>
+      <pre class="report-content" style="color:var(--fgColor-danger);">${escapeHtml(errorText)}</pre>
     `,
     footerHtml: `
       <button type="button" class="btn btn-secondary" id="copy-err-btn">Copy Error</button>
@@ -1306,10 +1341,12 @@ async function refreshTokens({ silent = false } = {}) {
     const data = await apiFetch("/api/v1/tokens");
     const list = Array.isArray(data) ? data : Array.isArray(data?.tokens) ? data.tokens : [];
     state.tokens = list;
+    state.tokensLoaded = true;
     if (errEl) {
       errEl.classList.add("hidden");
       errEl.textContent = "";
     }
+    updateNavCounters();
     renderTokens();
   } catch (err) {
     if (errEl) {
@@ -1412,7 +1449,7 @@ function openCreateTokenModal() {
     bodyHtml: `
       <form id="create-token-form" class="form-stack">
         <div class="field">
-          <label for="tok-name">Token Name <span style="color:var(--danger);">*</span></label>
+          <label for="tok-name">Token Name <span style="color:var(--fgColor-danger);">*</span></label>
           <input id="tok-name" type="text" placeholder="e.g. MacBook Travel" required maxlength="100">
         </div>
         <div class="field-row">
@@ -1511,7 +1548,7 @@ function openEditTokenModal(tokenId) {
     bodyHtml: `
       <form id="edit-token-form" class="form-stack">
         <div class="field">
-          <label for="edit-tok-name">Token Name <span style="color:var(--danger);">*</span></label>
+          <label for="edit-tok-name">Token Name <span style="color:var(--fgColor-danger);">*</span></label>
           <input id="edit-tok-name" type="text" value="${escapeHtml(tok.name)}" required maxlength="100">
         </div>
         <div class="field-row">
