@@ -178,7 +178,8 @@ Xem chi tiết tại **[Hướng dẫn cài đặt Client](docs/CLIENT_SETUP.md)
 | **[docs/FEATURES.vi.md](docs/FEATURES.vi.md)** | Hướng dẫn chi tiết từng tính năng (Tiếng Việt) |
 | **[docs/FEATURES.en.md](docs/FEATURES.en.md)** | Hướng dẫn chi tiết từng tính năng (English) |
 | **[docs/DEPLOY_VPS.md](docs/DEPLOY_VPS.md)** | Triển khai VPS Ubuntu/Debian: DNS, Docker, firewall, SSH keys, webhook, backup & nâng cấp |
-| **[docs/CLIENT_SETUP.md](docs/CLIENT_SETUP.md)** | Cấu hình Antigravity, Claude Code, Cursor, VS Code + quy trình CLI `graphify-remote` |
+| **[docs/CLIENT_SETUP.vi.md](docs/CLIENT_SETUP.vi.md)** | Hướng dẫn kết nối 13 công cụ & nền tảng (Antigravity, Cursor, VS Code, Claude Code/Desktop, Codex, Gemini CLI, Windsurf, OpenCode, Cline/Roo/Kilo, Zed, JetBrains, CI/CD) + CLI |
+| **[docs/CLIENT_SETUP.md](docs/CLIENT_SETUP.md)** | Hướng dẫn kết nối đa công cụ (English) |
 
 ---
 

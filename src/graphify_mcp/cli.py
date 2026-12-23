@@ -16,7 +16,11 @@ import httpx
 
 
 def _default_url() -> str:
-    return (os.environ.get("GRAPHIFY_SERVER_URL") or "http://localhost:8080").rstrip("/")
+    return (
+        os.environ.get("GRAPHIFY_SERVER_URL")
+        or os.environ.get("GRAPHIFY_URL")
+        or "http://localhost:8080"
+    ).rstrip("/")
 
 
 def _default_token() -> str:
@@ -191,6 +195,20 @@ def _cmd_client_config(args: argparse.Namespace) -> None:
     token_val = args.token or "<YOUR_GRAPHIFY_TOKEN>"
     headers = {"Authorization": f"Bearer {token_val}"}
 
+    if args.client == "codex":
+        print(
+            "\n".join(
+                [
+                    "[mcp_servers.graphify]",
+                    f'url = "{mcp_url}"',
+                    'bearer_token_env_var = "GRAPHIFY_TOKEN"',
+                    "# Or inline (keep private):",
+                    f'# http_headers = {{ Authorization = "Bearer {token_val}" }}',
+                ]
+            )
+        )
+        return
+
     if args.client == "vscode":
         config: dict[str, Any] = {
             "servers": {
@@ -201,7 +219,7 @@ def _cmd_client_config(args: argparse.Namespace) -> None:
                 }
             }
         }
-    elif args.client == "antigravity":
+    elif args.client in ("antigravity", "windsurf"):
         config = {
             "mcpServers": {
                 "graphify": {
@@ -210,7 +228,66 @@ def _cmd_client_config(args: argparse.Namespace) -> None:
                 }
             }
         }
-    else:  # claude, cursor
+    elif args.client == "claude":
+        config = {
+            "mcpServers": {
+                "graphify": {
+                    "type": "http",
+                    "url": mcp_url,
+                    "headers": headers,
+                }
+            }
+        }
+    elif args.client == "claude-desktop":
+        config = {
+            "mcpServers": {
+                "graphify": {
+                    "command": "npx",
+                    "args": [
+                        "-y",
+                        "mcp-remote",
+                        mcp_url,
+                        "--header",
+                        "Authorization:${AUTH_HEADER}",
+                    ],
+                    "env": {
+                        "AUTH_HEADER": f"Bearer {token_val}",
+                    },
+                }
+            }
+        }
+    elif args.client == "gemini":
+        config = {
+            "mcpServers": {
+                "graphify": {
+                    "httpUrl": mcp_url,
+                    "headers": headers,
+                }
+            }
+        }
+    elif args.client == "opencode":
+        config = {
+            "$schema": "https://opencode.ai/config.json",
+            "mcp": {
+                "graphify": {
+                    "type": "remote",
+                    "url": mcp_url,
+                    "headers": headers,
+                    "enabled": True,
+                }
+            },
+        }
+    elif args.client == "cline":
+        config = {
+            "mcpServers": {
+                "graphify": {
+                    "type": "streamableHttp",
+                    "url": mcp_url,
+                    "headers": headers,
+                }
+            }
+        }
+    else:  # cursor
         config = {
             "mcpServers": {
                 "graphify": {
@@ -300,11 +377,22 @@ def _build_parser() -> argparse.ArgumentParser:
     p_tok_revoke.add_argument("id", help="Token ID to revoke.")
     p_tok_revoke.set_defaults(func=_cmd_tokens_revoke)
 
-    p_cfg = sub.add_parser("client-config", help="Generate MCP client config JSON snippet.")
+    p_cfg = sub.add_parser("client-config", help="Generate MCP client config snippet (JSON/TOML).")
     p_cfg.add_argument(
         "--client",
         required=True,
-        choices=("antigravity", "claude", "cursor", "vscode"),
+        choices=(
+            "antigravity",
+            "claude",
+            "claude-desktop",
+            "cursor",
+            "vscode",
+            "codex",
+            "gemini",
+            "windsurf",
+            "opencode",
+            "cline",
+        ),
         help="Target MCP client format.",
     )
     p_cfg.add_argument("--repo", default=None, help="Optional default repository scope.")

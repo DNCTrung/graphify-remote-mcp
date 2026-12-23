@@ -16,13 +16,37 @@ const CLIENT_META = {
     label: "Claude Code",
     pathHint: ".mcp.json (or claude mcp add --transport http)",
   },
+  "claude-desktop": {
+    label: "Claude Desktop",
+    pathHint: "claude_desktop_config.json (via npx mcp-remote)",
+  },
   cursor: {
     label: "Cursor",
-    pathHint: ".cursor/mcp.json",
+    pathHint: "~/.cursor/mcp.json or .cursor/mcp.json",
   },
   vscode: {
     label: "VS Code",
     pathHint: ".vscode/mcp.json",
+  },
+  codex: {
+    label: "Codex CLI",
+    pathHint: "~/.codex/config.toml",
+  },
+  gemini: {
+    label: "Gemini CLI",
+    pathHint: "~/.gemini/settings.json",
+  },
+  windsurf: {
+    label: "Windsurf",
+    pathHint: "~/.codeium/windsurf/mcp_config.json",
+  },
+  opencode: {
+    label: "OpenCode",
+    pathHint: "opencode.json",
+  },
+  cline: {
+    label: "Cline / Roo / Kilo",
+    pathHint: "cline_mcp_settings.json or .kilocode/mcp.json",
   },
 };
 
@@ -75,11 +99,21 @@ function buildMcpUrl(repo = "", branch = "") {
   return `${origin}/mcp/r/${encodeURIComponent(r)}/b/${encodeBranch(b)}`;
 }
 
-function buildClientConfig(client, url, token) {
+function buildClientConfigText(client, url, token) {
   const safeToken = (token || "").trim() || "YOUR_TOKEN_HERE";
   const headers = { Authorization: `Bearer ${safeToken}` };
-  if (client === "antigravity") {
-    return {
+  if (client === "codex") {
+    return [
+      "[mcp_servers.graphify]",
+      `url = "${url}"`,
+      'bearer_token_env_var = "GRAPHIFY_TOKEN"',
+      "# Or inline (keep private):",
+      `# http_headers = { Authorization = "Bearer ${safeToken}" }`,
+    ].join("\n");
+  }
+  let obj;
+  if (client === "antigravity" || client === "windsurf") {
+    obj = {
       mcpServers: {
         "graphify-remote": {
           serverUrl: url,
@@ -87,9 +121,8 @@ function buildClientConfig(client, url, token) {
         },
       },
     };
-  }
-  if (client === "vscode") {
-    return {
+  } else if (client === "vscode") {
+    obj = {
       servers: {
         "graphify-remote": {
           type: "http",
@@ -98,9 +131,8 @@ function buildClientConfig(client, url, token) {
         },
       },
     };
-  }
-  if (client === "cursor") {
-    return {
+  } else if (client === "cursor") {
+    obj = {
       mcpServers: {
         "graphify-remote": {
           url,
@@ -108,17 +140,60 @@ function buildClientConfig(client, url, token) {
         },
       },
     };
-  }
-  // claude
-  return {
-    mcpServers: {
-      "graphify-remote": {
-        type: "http",
-        url,
-        headers,
+  } else if (client === "claude-desktop") {
+    obj = {
+      mcpServers: {
+        "graphify-remote": {
+          command: "npx",
+          args: ["-y", "mcp-remote", url, "--header", "Authorization:${AUTH_HEADER}"],
+          env: { AUTH_HEADER: `Bearer ${safeToken}` },
+        },
       },
-    },
-  };
+    };
+  } else if (client === "gemini") {
+    obj = {
+      mcpServers: {
+        "graphify-remote": {
+          httpUrl: url,
+          headers,
+        },
+      },
+    };
+  } else if (client === "opencode") {
+    obj = {
+      $schema: "https://opencode.ai/config.json",
+      mcp: {
+        "graphify-remote": {
+          type: "remote",
+          url,
+          headers,
+          enabled: true,
+        },
+      },
+    };
+  } else if (client === "cline") {
+    obj = {
+      mcpServers: {
+        "graphify-remote": {
+          type: "streamableHttp",
+          url,
+          headers,
+        },
+      },
+    };
+  } else {
+    // claude
+    obj = {
+      mcpServers: {
+        "graphify-remote": {
+          type: "http",
+          url,
+          headers,
+        },
+      },
+    };
+  }
+  return JSON.stringify(obj, null, 2);
 }
 
 function formatUptime(seconds) {
@@ -1529,10 +1604,7 @@ function openTokenRevealModal({ title, token, recordName }) {
   const mcpUrl = `${window.location.origin}/mcp`;
   let selectedClient = "antigravity";
 
-  const renderConfig = () => {
-    const obj = buildClientConfig(selectedClient, mcpUrl, token);
-    return JSON.stringify(obj, null, 2);
-  };
+  const renderConfig = () => buildClientConfigText(selectedClient, mcpUrl, token);
 
   openModal({
     title,
@@ -1557,6 +1629,8 @@ function openTokenRevealModal({ title, token, recordName }) {
             <button type="button" class="filter-pill" data-reveal-client="claude">Claude Code</button>
             <button type="button" class="filter-pill" data-reveal-client="cursor">Cursor</button>
             <button type="button" class="filter-pill" data-reveal-client="vscode">VS Code</button>
+            <button type="button" class="filter-pill" data-reveal-client="codex">Codex</button>
+            <button type="button" class="filter-pill" data-reveal-client="gemini">Gemini</button>
           </div>
         </div>
         <p class="field-hint" id="reveal-path-hint">${escapeHtml(CLIENT_META.antigravity.pathHint)}</p>
@@ -1564,7 +1638,7 @@ function openTokenRevealModal({ title, token, recordName }) {
       </div>
     `,
     footerHtml: `
-      <button type="button" class="btn btn-secondary" id="reveal-copy-config">Copy JSON Config</button>
+      <button type="button" class="btn btn-secondary" id="reveal-copy-config">Copy Config</button>
       <button type="button" class="btn btn-primary" id="reveal-done-btn">I Have Saved This Token</button>
     `,
     onMount: ({ bodyEl, footerEl }) => {
@@ -1638,7 +1712,7 @@ function renderQuickConnect() {
   if (pathEl) pathEl.textContent = `Save to ${meta.pathHint}`;
 
   const jsonOutput = $("#qc-json-output");
-  const configText = JSON.stringify(buildClientConfig(client, url, token), null, 2);
+  const configText = buildClientConfigText(client, url, token);
   if (jsonOutput) jsonOutput.textContent = configText;
 
   const cliOutput = $("#qc-cli-output");

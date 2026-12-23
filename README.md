@@ -178,7 +178,8 @@ See **[Client Setup Guide](docs/CLIENT_SETUP.md)** for full IDE/Agent configs an
 | **[docs/FEATURES.en.md](docs/FEATURES.en.md)** | Detailed feature-by-feature guide (English) |
 | **[docs/FEATURES.vi.md](docs/FEATURES.vi.md)** | Detailed feature-by-feature guide (Tiếng Việt) |
 | **[docs/DEPLOY_VPS.md](docs/DEPLOY_VPS.md)** | Ubuntu/Debian VPS deployment, firewall, DNS, SSH keys, webhooks, backups & upgrades |
-| **[docs/CLIENT_SETUP.md](docs/CLIENT_SETUP.md)** | Setup for Antigravity, Claude Code, Cursor, VS Code + `graphify-remote` CLI workflow |
+| **[docs/CLIENT_SETUP.md](docs/CLIENT_SETUP.md)** | Setup for 13 tools & platforms (Antigravity, Cursor, VS Code, Claude Code/Desktop, Codex, Gemini CLI, Windsurf, OpenCode, Cline/Roo/Kilo, Zed, JetBrains, CI/CD) + CLI workflow |
+| **[docs/CLIENT_SETUP.vi.md](docs/CLIENT_SETUP.vi.md)** | Vietnamese multi-tool setup guide (Hướng dẫn kết nối 13 công cụ tiếng Việt) |
 
 ---
 
