@@ -1760,6 +1760,11 @@ function renderQuickConnect() {
 
     const commands = [
       {
+        id: "install",
+        title: "Install CLI (uv tool)",
+        cmd: 'uv tool install "git+https://github.com/DNCTrung/graphify-remote-mcp.git"',
+      },
+      {
         id: "upload",
         title: "Upload local graphify-out/",
         cmd: `graphify-remote --url ${shellQuote(origin)} --token ${shellQuote(token)} upload${repoArg}${branchArg}`,
