@@ -1,0 +1,51 @@
+# Before running `docker compose up -d --build`:
+#   1. Copy `.env.example` to `.env` and fill in secrets + GRAPHIFY_DOMAIN
+#   2. Copy `repos.example.yaml` to `repos.yaml` (Docker will create a directory if missing!)
+#   3. Create `./data` and `./ssh` directories (`mkdir -p data ssh && chmod 700 ssh`)
+#      and ensure host ownership matches container UID/GID 1000 (`chown -R 1000:1000 data ssh`)
+
+services:
+  graphify-mcp:
+    build: .
+    container_name: graphify-mcp
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./data:/data
+      - ./repos.yaml:/config/repos.yaml:ro
+      - ./ssh:/home/graphify/.ssh:ro
+    # Kept on the internal Docker network only — exposed exclusively through Caddy HTTPS.
+    # Uncomment below only if you need local-only debugging on the VPS host:
+    # ports:
+    #   - "127.0.0.1:8080:8080"
+    networks:
+      - graphify_net
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: graphify-caddy
+    restart: unless-stopped
+    depends_on:
+      graphify-mcp:
+        condition: service_healthy
+    environment:
+      GRAPHIFY_DOMAIN: ${GRAPHIFY_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3 (QUIC)
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - graphify_net
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+networks:
+  graphify_net:
+    driver: bridge

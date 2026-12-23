@@ -1,0 +1,20 @@
+{$GRAPHIFY_DOMAIN:localhost} {
+	# Allow graph upload payloads slightly above MAX_UPLOAD_MB (default 50MB)
+	request_body {
+		max_size 60MB
+	}
+
+	# Security headers
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# Disable response buffering so Streamable HTTP / SSE streams flush immediately
+	reverse_proxy graphify-mcp:8080 {
+		flush_interval -1
+	}
+}

@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark light">
+  <title>Graphify Remote MCP — Dashboard</title>
+  <link rel="stylesheet" href="/ui/styles.css">
+</head>
+<body>
+  <!-- Boot / Auth Loading State -->
+  <div id="boot-screen" class="boot-screen" role="status" aria-live="polite">
+    <div class="spinner"></div>
+    <p class="muted">Checking session...</p>
+  </div>
+
+  <!-- Login View -->
+  <main id="login-view" class="login-view hidden" aria-label="Sign in">
+    <div class="login-card">
+      <div class="login-header">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="8" cy="8" r="3"></circle>
+            <circle cx="24" cy="8" r="3"></circle>
+            <circle cx="16" cy="24" r="3"></circle>
+            <path d="M11 8h10M9.5 10.6L14.5 21.4M22.5 10.6L17.5 21.4"></path>
+          </svg>
+        </div>
+        <div>
+          <h1 class="login-title">Graphify Remote MCP</h1>
+          <p class="login-subtitle">Multi-repo &amp; multi-branch knowledge graph hub</p>
+        </div>
+      </div>
+
+      <form id="login-form" class="form-stack" autocomplete="off">
+        <div class="field">
+          <label for="login-token">Admin Key or Auth Token</label>
+          <div class="input-with-action">
+            <input
+              id="login-token"
+              name="token"
+              type="password"
+              placeholder="Enter GRAPHIFY_ADMIN_KEY or gmcp_..."
+              required
+              autocomplete="current-password"
+              spellcheck="false"
+            >
+            <button type="button" id="toggle-login-secret" class="btn btn-ghost btn-sm" aria-label="Show or hide token">Show</button>
+          </div>
+          <p class="field-hint">Use your server admin key or a scoped device token. Sessions use an HTTP-only cookie.</p>
+        </div>
+
+        <div id="login-error" class="alert alert-danger hidden" role="alert"></div>
+
+        <button type="submit" id="login-submit" class="btn btn-primary btn-block">
+          Sign In
+        </button>
+      </form>
+
+      <div class="login-footer">
+        <button type="button" id="login-theme-toggle" class="btn btn-ghost btn-sm" aria-label="Toggle color theme">
+          <span class="theme-label">Light Mode</span>
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <!-- Main App Shell -->
+  <div id="app-shell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-mark brand-mark-sm" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="8" cy="8" r="3"></circle>
+              <circle cx="24" cy="8" r="3"></circle>
+              <circle cx="16" cy="24" r="3"></circle>
+              <path d="M11 8h10M9.5 10.6L14.5 21.4M22.5 10.6L17.5 21.4"></path>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <span class="brand-name">Graphify Remote MCP</span>
+            <span id="header-version" class="brand-version"></span>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <div id="principal-pill" class="principal-pill" title="Authenticated principal"></div>
+          <button type="button" id="theme-toggle" class="btn btn-ghost btn-sm" aria-label="Toggle light or dark mode">
+            <span class="theme-label">Light</span>
+          </button>
+          <button type="button" id="logout-btn" class="btn btn-secondary btn-sm">Sign Out</button>
+        </div>
+      </div>
+
+      <nav class="tabbar" aria-label="Dashboard sections">
+        <div class="tabbar-inner" role="tablist">
+          <button type="button" class="tab-btn active" role="tab" aria-selected="true" aria-controls="panel-overview" data-tab="overview">
+            Overview
+          </button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-repos" data-tab="repos">
+            Repositories &amp; Branches
+          </button>
+          <button type="button" id="tab-btn-tokens" class="tab-btn hidden" role="tab" aria-selected="false" aria-controls="panel-tokens" data-tab="tokens">
+            Auth Tokens
+          </button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-connect" data-tab="connect">
+            Quick Connect
+          </button>
+        </div>
+      </nav>
+    </header>
+
+    <main class="main-content">
+      <!-- Tab 1: Overview -->
+      <section id="panel-overview" class="tab-panel" role="tabpanel" aria-label="Overview">
+        <div class="panel-header">
+          <div>
+            <h2>System Overview</h2>
+            <p class="panel-subtitle">Live server health, build queue activity, graph cache, and poller status.</p>
+          </div>
+          <div class="panel-controls">
+            <label class="switch" title="Automatically poll /api/v1/status">
+              <input type="checkbox" id="auto-refresh-toggle" checked>
+              <span class="switch-track"></span>
+              <span id="auto-refresh-label" class="switch-label">Auto-refresh (15s)</span>
+            </label>
+            <button type="button" id="refresh-status-btn" class="btn btn-secondary btn-sm">Refresh</button>
+          </div>
+        </div>
+
+        <div id="overview-error" class="alert alert-danger hidden" role="alert"></div>
+        <div id="overview-cards" class="stats-grid"></div>
+
+        <div class="overview-lower-grid">
+          <div class="card">
+            <div class="card-header">
+              <h3>Build Queue</h3>
+              <span id="queue-summary-badge" class="badge badge-neutral">Idle</span>
+            </div>
+            <div id="queue-details" class="card-body"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Background Poller &amp; Semantic</h3>
+              <span id="poller-summary-badge" class="badge badge-neutral">Unknown</span>
+            </div>
+            <div id="poller-details" class="card-body"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab 2: Repositories & Branches -->
+      <section id="panel-repos" class="tab-panel hidden" role="tabpanel" aria-label="Repositories and Branches">
+        <div class="panel-header">
+          <div>
+            <h2>Repositories &amp; Branches</h2>
+            <p class="panel-subtitle">Trigger graph rebuilds, inspect reports, copy MCP endpoints, or clean up stale branches.</p>
+          </div>
+          <div class="panel-controls">
+            <input
+              type="search"
+              id="repo-search"
+              class="search-input"
+              placeholder="Filter repos, branches, status..."
+              aria-label="Filter repositories and branches"
+            >
+            <button type="button" id="repos-refresh-btn" class="btn btn-secondary btn-sm">Refresh</button>
+          </div>
+        </div>
+
+        <div id="repos-container" class="repos-stack"></div>
+      </section>
+
+      <!-- Tab 3: Auth Tokens (Admin Only) -->
+      <section id="panel-tokens" class="tab-panel hidden" role="tabpanel" aria-label="Auth Tokens">
+        <div class="panel-header">
+          <div>
+            <h2>Auth Tokens (Users &amp; Devices)</h2>
+            <p class="panel-subtitle">Issue, scope, rotate, revoke, or audit per-device bearer tokens.</p>
+          </div>
+          <div class="panel-controls">
+            <button type="button" id="tokens-refresh-btn" class="btn btn-secondary btn-sm">Refresh</button>
+            <button type="button" id="create-token-btn" class="btn btn-primary btn-sm">+ Create Token</button>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div class="pill-group" role="group" aria-label="Filter tokens by status">
+            <button type="button" class="filter-pill active" data-token-filter="all">All</button>
+            <button type="button" class="filter-pill" data-token-filter="active">Active</button>
+            <button type="button" class="filter-pill" data-token-filter="revoked">Revoked</button>
+            <button type="button" class="filter-pill" data-token-filter="expired">Expired</button>
+          </div>
+          <input
+            type="search"
+            id="token-search"
+            class="search-input"
+            placeholder="Search name, owner, device, prefix..."
+            aria-label="Search auth tokens"
+          >
+        </div>
+
+        <div id="tokens-error" class="alert alert-danger hidden" role="alert"></div>
+
+        <div class="card table-card">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Owner</th>
+                  <th>Device</th>
+                  <th>Prefix</th>
+                  <th>Role</th>
+                  <th>Allowed Repos</th>
+                  <th>Last Used</th>
+                  <th>Expires</th>
+                  <th>Status</th>
+                  <th class="col-actions">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="tokens-tbody"></tbody>
+            </table>
+          </div>
+          <div id="tokens-empty" class="empty-state hidden">No matching auth tokens found.</div>
+        </div>
+      </section>
+
+      <!-- Tab 4: Quick Connect -->
+      <section id="panel-connect" class="tab-panel hidden" role="tabpanel" aria-label="Quick Connect">
+        <div class="panel-header">
+          <div>
+            <h2>Quick Connect</h2>
+            <p class="panel-subtitle">Generate copy-paste MCP client configurations and <code>graphify-remote</code> CLI commands.</p>
+          </div>
+        </div>
+
+        <div class="connect-grid">
+          <div class="card">
+            <div class="card-header">
+              <h3>Connection Options</h3>
+            </div>
+            <div class="card-body form-stack">
+              <div class="field">
+                <label id="qc-client-label">MCP Client</label>
+                <div id="qc-client-pills" class="pill-group" role="group" aria-labelledby="qc-client-label">
+                  <button type="button" class="filter-pill active" data-qc-client="antigravity">Antigravity</button>
+                  <button type="button" class="filter-pill" data-qc-client="claude">Claude Code</button>
+                  <button type="button" class="filter-pill" data-qc-client="cursor">Cursor</button>
+                  <button type="button" class="filter-pill" data-qc-client="vscode">VS Code</button>
+                </div>
+              </div>
+
+              <div class="field-row">
+                <div class="field">
+                  <label for="qc-repo">Repository (optional)</label>
+                  <select id="qc-repo">
+                    <option value="">Default / Any (use /mcp)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="qc-branch">Branch (optional)</label>
+                  <input
+                    id="qc-branch"
+                    type="text"
+                    list="qc-branch-list"
+                    placeholder="e.g. main or feat/auth"
+                    spellcheck="false"
+                  >
+                  <datalist id="qc-branch-list"></datalist>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="qc-token">Bearer Token (optional)</label>
+                <input
+                  id="qc-token"
+                  type="text"
+                  placeholder="YOUR_TOKEN_HERE"
+                  autocomplete="off"
+                  spellcheck="false"
+                >
+                <p class="field-hint">Never stored by the browser. Defaults to <code>YOUR_TOKEN_HERE</code>.</p>
+              </div>
+
+              <div class="field">
+                <label>Resolved Endpoint URL</label>
+                <div class="copy-box">
+                  <code id="qc-endpoint-url" class="mono"></code>
+                  <button type="button" id="qc-copy-url" class="btn btn-secondary btn-sm">Copy</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 id="qc-config-title">Client Configuration</h3>
+                <p id="qc-config-path" class="field-hint"></p>
+              </div>
+              <button type="button" id="qc-copy-json" class="btn btn-primary btn-sm">Copy JSON</button>
+            </div>
+            <div class="card-body">
+              <pre class="code-block"><code id="qc-json-output"></code></pre>
+            </div>
+          </div>
+        </div>
+
+        <div class="card mt-lg">
+          <div class="card-header">
+            <h3><code>graphify-remote</code> CLI Commands</h3>
+          </div>
+          <div class="card-body cli-grid" id="qc-cli-output"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal Backdrop & Dialog Container -->
+  <div id="modal-root" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div id="modal-dialog" class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="modal-title"></h3>
+        <button type="button" id="modal-close" class="btn btn-ghost btn-icon" aria-label="Close modal">&times;</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+      <div id="modal-footer" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="/ui/app.js"></script>
+</body>
+</html>

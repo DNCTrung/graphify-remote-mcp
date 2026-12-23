@@ -1,0 +1,37 @@
+# Copy this file to repos.yaml and customize for your repositories.
+# Secrets are NEVER placed here — reference an environment variable name via `auth_env`
+# or mount a read-only deploy key via `ssh_key_path`.
+
+default_repo: my-app
+
+repos:
+  my-app:
+    url: https://github.com/your-org/my-app.git
+    default_branch: main
+    auth_env: GITHUB_TOKEN
+    auth_username: x-access-token
+    branch_patterns:
+      - main
+      - develop
+      - "feat/*"
+      - "fix/*"
+    semantic: false
+    exclude:
+      - "dist/**"
+      - "node_modules/**"
+      - "vendor/**"
+    ttl_days: 14
+
+  # Example: private GitLab repository via deploy token or SSH key
+  # internal-api:
+  #   url: git@gitlab.com:your-org/internal-api.git
+  #   default_branch: main
+  #   ssh_key_path: /home/graphify/.ssh/id_ed25519
+  #   branch_patterns:
+  #     - main
+  #     - "release/*"
+  #     - "feat/*"
+  #   semantic: true
+  #   exclude:
+  #     - "*.min.js"
+  #   ttl_days: 21
